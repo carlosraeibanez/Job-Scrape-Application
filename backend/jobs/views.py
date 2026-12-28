@@ -1,0 +1,90 @@
+from django.db.models import Count, Q
+from rest_framework import status, viewsets
+from rest_framework.decorators import action
+from rest_framework.response import Response
+
+from .models import Company, JobPosting
+from .scraper import scrape_companies, scrape_company
+from .seed_data import ensure_seed_companies
+from .serializers import CompanySerializer, JobPostingSerializer
+
+
+class CompanyViewSet(viewsets.ModelViewSet):
+    queryset = Company.objects.all()
+    serializer_class = CompanySerializer
+
+    @action(detail=False, methods=["post"])
+    def seed(self, request):
+        created = ensure_seed_companies()
+        return Response({"seeded": created, "total": Company.objects.count()})
+
+    @action(detail=True, methods=["post"])
+    def scan(self, request, pk=None):
+        company = self.get_object()
+        only_early = bool(request.data.get("only_intern_or_new_grad", False))
+        result = scrape_company(company, only_intern_or_new_grad=only_early)
+        return Response(result)
+
+    @action(detail=False, methods=["post"])
+    def scan_all(self, request):
+        ensure_seed_companies()
+        racing_only = bool(request.data.get("racing_only", False))
+        only_early = bool(request.data.get("only_intern_or_new_grad", False))
+        qs = Company.objects.all()
+        if racing_only:
+            qs = qs.filter(is_racing=True)
+        results = scrape_companies(qs, only_intern_or_new_grad=only_early)
+        return Response({"results": results})
+
+
+class JobPostingViewSet(viewsets.ModelViewSet):
+    serializer_class = JobPostingSerializer
+
+    def get_queryset(self):
+        qs = JobPosting.objects.select_related("company").all()
+        status_param = self.request.query_params.get("status")
+        if status_param in (
+            JobPosting.Status.APPLY,
+            JobPosting.Status.IN_PROGRESS,
+            JobPosting.Status.DONE,
+        ):
+            qs = qs.filter(status=status_param)
+
+        racing_only = self.request.query_params.get("racing_only")
+        if racing_only == "true":
+            qs = qs.filter(is_racing=True)
+
+        early_only = self.request.query_params.get("early_only")
+        if early_only == "true":
+            qs = qs.filter(is_intern_or_new_grad=True)
+
+        category = self.request.query_params.get("category")
+        if category:
+            qs = qs.filter(category=category)
+
+        search = self.request.query_params.get("q")
+        if search:
+            qs = qs.filter(
+                Q(company_name__icontains=search)
+                | Q(role__icontains=search)
+                | Q(location__icontains=search)
+            )
+        return qs
+
+    @action(detail=False, methods=["get"])
+    def summary(self, request):
+        counts = JobPosting.objects.values("status").annotate(total=Count("id"))
+        by_status = {
+            JobPosting.Status.APPLY: 0,
+            JobPosting.Status.IN_PROGRESS: 0,
+            JobPosting.Status.DONE: 0,
+        }
+        for row in counts:
+            by_status[row["status"]] = row["total"]
+        return Response(
+            {
+                "counts": by_status,
+                "companies": Company.objects.count(),
+                "racing_companies": Company.objects.filter(is_racing=True).count(),
+            }
+        )
