@@ -31,6 +31,7 @@ class ScraperLogicTests(TestCase):
                     "title": "Software Engineer Intern (Spring 2027)",
                     "absolute_url": "https://boards.greenhouse.io/acme/jobs/1",
                     "location": {"name": "Indianapolis, IN"},
+                    "updated_at": "2026-12-15T10:30:00Z",
                 },
                 {
                     "title": "Hospitality Coordinator",
@@ -64,6 +65,8 @@ class ScraperLogicTests(TestCase):
         self.assertEqual(job.status, JobPosting.Status.APPLY)
         self.assertTrue(job.is_racing)
         self.assertTrue(job.is_intern_or_new_grad)
+        self.assertIsNotNone(job.posted_at)
+        self.assertEqual(job.posted_at.strftime("%Y-%m-%d"), "2026-12-15")
 
 
 class JobApiTests(TestCase):
@@ -131,3 +134,50 @@ class JobApiTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.data["created"], 5)
         mock_discover.assert_called_once_with(mode="internships", limit=50)
+
+    def test_sort_newest_and_oldest(self):
+        JobPosting.objects.create(
+            company_name="Older Co",
+            role="SWE Intern",
+            apply_url="https://example.com/old",
+            posted_at="2026-10-01T12:00:00Z",
+        )
+        JobPosting.objects.create(
+            company_name="Newer Co",
+            role="Data Intern",
+            apply_url="https://example.com/new",
+            posted_at="2026-12-20T12:00:00Z",
+        )
+
+        newest = self.client.get("/api/jobs/?status=apply&sort=newest").data
+        self.assertEqual([j["company_name"] for j in newest], ["Newer Co", "Older Co"])
+
+        oldest = self.client.get("/api/jobs/?status=apply&sort=oldest").data
+        self.assertEqual([j["company_name"] for j in oldest], ["Older Co", "Newer Co"])
+
+    def test_filter_multiple_cities(self):
+        JobPosting.objects.create(
+            company_name="Indy Team",
+            role="SWE Intern",
+            location="Indianapolis, IN",
+            apply_url="https://example.com/indy",
+        )
+        JobPosting.objects.create(
+            company_name="NC Team",
+            role="Data Intern",
+            location="Charlotte, NC",
+            apply_url="https://example.com/nc",
+        )
+        JobPosting.objects.create(
+            company_name="NY Team",
+            role="IT Intern",
+            location="New York, NY",
+            apply_url="https://example.com/ny",
+        )
+
+        resp = self.client.get("/api/jobs/?status=apply&cities=Indianapolis, Charlotte")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(
+            {j["company_name"] for j in resp.data},
+            {"Indy Team", "NC Team"},
+        )

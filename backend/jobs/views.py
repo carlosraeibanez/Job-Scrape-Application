@@ -1,4 +1,5 @@
 from django.db.models import Count, Q
+from django.db.models.functions import Coalesce
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -70,7 +71,20 @@ class JobPostingViewSet(viewsets.ModelViewSet):
                 | Q(role__icontains=search)
                 | Q(location__icontains=search)
             )
-        return qs
+
+        cities_param = self.request.query_params.get("cities", "")
+        city_terms = [c.strip() for c in cities_param.split(",") if c.strip()]
+        if city_terms:
+            city_query = Q()
+            for term in city_terms:
+                city_query |= Q(location__icontains=term)
+            qs = qs.filter(city_query)
+
+        sort = self.request.query_params.get("sort", "newest")
+        qs = qs.annotate(effective_date=Coalesce("posted_at", "created_at"))
+        if sort == "oldest":
+            return qs.order_by("effective_date", "-is_racing", "company_name")
+        return qs.order_by("-effective_date", "-is_racing", "company_name")
 
     @action(detail=False, methods=["get"])
     def summary(self, request):

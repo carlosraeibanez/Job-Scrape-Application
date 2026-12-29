@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone as dt_timezone
+
 import httpx
+from django.utils.dateparse import parse_datetime
 
 from .models import JobPosting
 from .scraper import USER_AGENT, classify_category, is_early_career, is_relevant_role
@@ -78,6 +81,12 @@ def _clean_simplify_listings(
         loc_str = ", ".join(str(l) for l in locs[:2]) if isinstance(locs, list) else str(locs)
         title = str(item["title"]).strip()
         company_name = str(item["company_name"]).strip()
+        posted_at = None
+        if item.get("date_posted"):
+            try:
+                posted_at = datetime.fromtimestamp(int(item["date_posted"]), tz=dt_timezone.utc)
+            except (TypeError, ValueError, OSError):
+                posted_at = None
         results.append(
             {
                 "company_name": company_name[:200],
@@ -87,6 +96,7 @@ def _clean_simplify_listings(
                 "category": classify_category(title),
                 "is_racing": is_racing_name(company_name),
                 "is_intern_or_new_grad": True if is_intern else is_early_career(title) or True,
+                "posted_at": posted_at,
             }
         )
     return results
@@ -105,6 +115,9 @@ def _fetch_remotive(client: httpx.Client) -> list[dict]:
             continue
         if not is_relevant_role(title, include_non_intern_tech=True):
             continue
+        posted_at = None
+        if item.get("publication_date"):
+            posted_at = parse_datetime(str(item["publication_date"]))
         results.append(
             {
                 "company_name": company_name[:200],
@@ -114,6 +127,7 @@ def _fetch_remotive(client: httpx.Client) -> list[dict]:
                 "category": classify_category(title),
                 "is_racing": is_racing_name(company_name),
                 "is_intern_or_new_grad": is_early_career(title),
+                "posted_at": posted_at,
             }
         )
     return results
@@ -178,6 +192,7 @@ def discover_web_jobs(*, mode: str = "all", limit: int = 80) -> dict:
                 "category": item["category"],
                 "is_racing": item["is_racing"],
                 "is_intern_or_new_grad": item["is_intern_or_new_grad"],
+                "posted_at": item.get("posted_at"),
                 "status": JobPosting.Status.APPLY,
                 "source": JobPosting.Source.SCRAPER,
             },

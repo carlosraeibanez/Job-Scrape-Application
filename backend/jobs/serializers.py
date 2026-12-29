@@ -41,6 +41,7 @@ class JobPostingSerializer(serializers.ModelSerializer):
             "is_intern_or_new_grad",
             "source",
             "notes",
+            "posted_at",
             "created_at",
             "updated_at",
         ]

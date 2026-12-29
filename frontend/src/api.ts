@@ -25,11 +25,14 @@ export function fetchJobs(params: {
   racingOnly: boolean;
   earlyOnly: boolean;
   q: string;
+  cities: string;
+  sort: "newest" | "oldest";
 }): Promise<JobPosting[]> {
-  const search = new URLSearchParams({ status: params.status });
+  const search = new URLSearchParams({ status: params.status, sort: params.sort });
   if (params.racingOnly) search.set("racing_only", "true");
   if (params.earlyOnly) search.set("early_only", "true");
   if (params.q.trim()) search.set("q", params.q.trim());
+  if (params.cities.trim()) search.set("cities", params.cities.trim());
   return request<JobPosting[]>(`/jobs/?${search.toString()}`);
 }
 
@@ -40,6 +43,7 @@ export function fetchSummary(): Promise<SummaryResponse> {
 export function createJob(payload: {
   company_name: string;
   role: string;
+  location?: string;
   apply_url: string;
   status: JobStatus;
   is_racing: boolean;
@@ -52,7 +56,7 @@ export function createJob(payload: {
 
 export function updateJob(
   id: number,
-  payload: Partial<Pick<JobPosting, "company_name" | "role" | "apply_url" | "status">>
+  payload: Partial<Pick<JobPosting, "company_name" | "role" | "location" | "apply_url" | "status">>
 ): Promise<JobPosting> {
   return request<JobPosting>(`/jobs/${id}/`, {
     method: "PATCH",
@@ -93,5 +97,24 @@ export function addCompany(payload: {
   return request<Company>("/companies/", {
     method: "POST",
     body: JSON.stringify(payload),
+  });
+}
+
+export interface WebDiscoveryResult {
+  sources: string[];
+  matched: number;
+  checked: number;
+  created: number;
+  racing_created: number;
+  errors: string[];
+}
+
+export function discoverWebJobs(options: {
+  mode?: "all" | "internships" | "new_grad";
+  limit?: number;
+}): Promise<WebDiscoveryResult> {
+  return request<WebDiscoveryResult>("/jobs/discover_web/", {
+    method: "POST",
+    body: JSON.stringify(options),
   });
 }

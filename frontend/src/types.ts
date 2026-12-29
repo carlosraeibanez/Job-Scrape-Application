@@ -13,6 +13,7 @@ export interface JobPosting {
   is_intern_or_new_grad: boolean;
   source: "scraper" | "manual";
   notes: string;
+  posted_at: string | null;
   created_at: string;
   updated_at: string;
 }

@@ -3,12 +3,14 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
+from datetime import datetime, timezone as dt_timezone
 from typing import Iterable
 from urllib.parse import urljoin, urlparse
 
 import httpx
 from bs4 import BeautifulSoup
 from django.utils import timezone
+from django.utils.dateparse import parse_date, parse_datetime
 
 from .models import Company, JobPosting
 
@@ -98,6 +100,22 @@ class ScrapedJob:
     location: str = ""
     category: str = JobPosting.Category.SOFTWARE
     is_intern_or_new_grad: bool = False
+    posted_at: datetime | None = None
+
+
+def _parse_iso_datetime(value: object) -> datetime | None:
+    if not value:
+        return None
+    raw = str(value).strip()
+    dt = parse_datetime(raw)
+    if dt is not None:
+        if timezone.is_naive(dt):
+            return dt.replace(tzinfo=dt_timezone.utc)
+        return dt
+    d = parse_date(raw)
+    if d is not None:
+        return datetime(d.year, d.month, d.day, tzinfo=dt_timezone.utc)
+    return None
 
 
 def classify_category(title: str) -> str:
@@ -158,6 +176,7 @@ def _fetch_greenhouse(client: httpx.Client, identifier: str) -> list[ScrapedJob]
                 location=loc,
                 category=classify_category(title),
                 is_intern_or_new_grad=is_early_career(title),
+                posted_at=_parse_iso_datetime(item.get("first_published") or item.get("updated_at")),
             )
         )
     return results
@@ -177,6 +196,12 @@ def _fetch_lever(client: httpx.Client, identifier: str) -> list[ScrapedJob]:
         loc = ""
         if isinstance(item.get("categories"), dict):
             loc = (item["categories"].get("location") or "").strip()
+        posted_at = None
+        if item.get("createdAt"):
+            try:
+                posted_at = datetime.fromtimestamp(int(item["createdAt"]) / 1000, tz=dt_timezone.utc)
+            except (TypeError, ValueError, OSError):
+                posted_at = None
         results.append(
             ScrapedJob(
                 role=title,
@@ -184,6 +209,7 @@ def _fetch_lever(client: httpx.Client, identifier: str) -> list[ScrapedJob]:
                 location=loc,
                 category=classify_category(title),
                 is_intern_or_new_grad=is_early_career(title),
+                posted_at=posted_at,
             )
         )
     return results
@@ -208,6 +234,7 @@ def _fetch_ashby(client: httpx.Client, identifier: str) -> list[ScrapedJob]:
                 location=loc,
                 category=classify_category(title),
                 is_intern_or_new_grad=is_early_career(title),
+                posted_at=_parse_iso_datetime(item.get("publishedAt")),
             )
         )
     return results
@@ -238,6 +265,7 @@ def _fetch_smartrecruiters(client: httpx.Client, identifier: str) -> list[Scrape
                 location=loc,
                 category=classify_category(title),
                 is_intern_or_new_grad=is_early_career(title),
+                posted_at=_parse_iso_datetime(item.get("releasedDate")),
             )
         )
     return results
@@ -290,6 +318,7 @@ def _extract_jobs_from_html(html: str, base_url: str) -> list[ScrapedJob]:
                         apply_url=urljoin(base_url, apply_url),
                         category=classify_category(title),
                         is_intern_or_new_grad=is_early_career(title),
+                        posted_at=_parse_iso_datetime(obj.get("datePosted")),
                     )
                 )
 
@@ -396,6 +425,7 @@ def scrape_company(
                         "category": job.category,
                         "is_racing": company.is_racing,
                         "is_intern_or_new_grad": job.is_intern_or_new_grad,
+                        "posted_at": job.posted_at,
                         "status": JobPosting.Status.APPLY,
                         "source": JobPosting.Source.SCRAPER,
                     },

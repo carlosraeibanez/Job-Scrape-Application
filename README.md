@@ -12,9 +12,16 @@ Tailored for a **Computer Science major / Math minor graduating Spring 2027**, p
 
 ## Quick Start
 
-### 1. Start PostgreSQL
+### Option A: All-in-One with Docker Compose
 ```bash
-docker compose up -d
+docker compose up --build
+```
+Then open `http://localhost:5173` (Django API runs at `http://localhost:8000`, PostgreSQL at `localhost:5432`).
+
+### Option B: Local Dev Servers + Docker PostgreSQL
+1. Start PostgreSQL:
+```bash
+docker compose up -d db
 ```
 
 ### 2. Backend (Django REST)
