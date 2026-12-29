@@ -116,3 +116,18 @@ class JobApiTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertGreater(resp.data["seeded"], 0)
         self.assertGreater(resp.data["total"], 10)
+
+    @patch("jobs.views.discover_web_jobs")
+    def test_discover_web_endpoint(self, mock_discover):
+        mock_discover.return_value = {
+            "sources": ["Summer2027-Internships"],
+            "matched": 5,
+            "checked": 5,
+            "created": 5,
+            "racing_created": 1,
+            "errors": [],
+        }
+        resp = self.client.post("/api/jobs/discover_web/", {"mode": "internships", "limit": 50}, format="json")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.data["created"], 5)
+        mock_discover.assert_called_once_with(mode="internships", limit=50)

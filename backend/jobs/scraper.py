@@ -350,6 +350,12 @@ def scrape_company(
                     company.careers_url = target_url
 
                 resp = client.get(target_url)
+                if resp.status_code == 404 and target_url != company.website_url:
+                    discovered = _discover_careers_url(client, company.website_url)
+                    if discovered != target_url:
+                        target_url = discovered
+                        company.careers_url = discovered
+                        resp = client.get(target_url)
                 resp.raise_for_status()
                 html = resp.text
 

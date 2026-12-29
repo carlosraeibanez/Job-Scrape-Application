@@ -7,6 +7,7 @@ from .models import Company, JobPosting
 from .scraper import scrape_companies, scrape_company
 from .seed_data import ensure_seed_companies
 from .serializers import CompanySerializer, JobPostingSerializer
+from .web_discovery import discover_web_jobs
 
 
 class CompanyViewSet(viewsets.ModelViewSet):
@@ -88,3 +89,15 @@ class JobPostingViewSet(viewsets.ModelViewSet):
                 "racing_companies": Company.objects.filter(is_racing=True).count(),
             }
         )
+
+    @action(detail=False, methods=["post"])
+    def discover_web(self, request):
+        mode = str(request.data.get("mode", "all"))
+        if mode not in ("all", "internships", "new_grad"):
+            mode = "all"
+        try:
+            limit = min(max(int(request.data.get("limit", 80)), 1), 250)
+        except (TypeError, ValueError):
+            limit = 80
+        result = discover_web_jobs(mode=mode, limit=limit)
+        return Response(result)
